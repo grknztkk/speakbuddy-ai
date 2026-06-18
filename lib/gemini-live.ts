@@ -29,6 +29,8 @@ export class GeminiLiveClient {
   private readonly player = new PcmStreamPlayer();
   private stream: MediaStream | null = null;
   private stopped = false;
+  // Timer that re-opens the mic a moment after Mia stops (half-duplex).
+  private ungateTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Transcript state. Finalised lines plus the in-progress partial for each side.
   private finals: TranscriptEntry[] = [];
@@ -57,6 +59,7 @@ export class GeminiLiveClient {
     await this.player.resume();
     this.player.onPlayingChange = (playing) => {
       if (this.stopped) return;
+      this.setPlaybackGate(playing);
       if (playing) this.cb.onStatus("ai_speaking");
       else this.emitBaseStatus();
     };
@@ -123,6 +126,10 @@ export class GeminiLiveClient {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    if (this.ungateTimer) {
+      clearTimeout(this.ungateTimer);
+      this.ungateTimer = null;
+    }
     this.finalizeUser();
     this.finalizeMia();
     try {
@@ -239,6 +246,29 @@ export class GeminiLiveClient {
       list.push({ id: "m-partial", role: "mia", text: this.miaPartial, final: false });
     }
     this.cb.onTranscript(list);
+  }
+
+  /**
+   * Half-duplex control: close the mic while Mia is speaking, and re-open it
+   * shortly after she stops. The small delay lets the tail of her audio (and
+   * any room echo) die down before we listen again, and it bridges the tiny
+   * gaps between audio chunks so we don't flap open mid-sentence.
+   */
+  private setPlaybackGate(playing: boolean): void {
+    if (!this.mic) return;
+    if (playing) {
+      if (this.ungateTimer) {
+        clearTimeout(this.ungateTimer);
+        this.ungateTimer = null;
+      }
+      this.mic.gated = true;
+    } else {
+      if (this.ungateTimer) clearTimeout(this.ungateTimer);
+      this.ungateTimer = setTimeout(() => {
+        if (this.mic) this.mic.gated = false;
+        this.ungateTimer = null;
+      }, 350);
+    }
   }
 
   private emitBaseStatus(): void {

@@ -1,4 +1,9 @@
-import { Modality, type LiveConnectConfig } from "@google/genai";
+import {
+  EndSensitivity,
+  Modality,
+  StartSensitivity,
+  type LiveConnectConfig,
+} from "@google/genai";
 import type { EnglishLevel } from "./types";
 import { buildCoachPrompt } from "./prompts";
 
@@ -24,5 +29,16 @@ export function buildLiveConfig(level: EnglishLevel): LiveConnectConfig {
     // Realtime captions for both sides; also powers the feedback summary.
     inputAudioTranscription: {},
     outputAudioTranscription: {},
+    // Less twitchy turn-taking: don't trigger on faint noise, and don't cut
+    // the learner off the moment they pause to think. Together with the
+    // client-side half-duplex gating, this kills most phantom/echo inputs.
+    realtimeInputConfig: {
+      automaticActivityDetection: {
+        startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+        endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+        prefixPaddingMs: 300,
+        silenceDurationMs: 700,
+      },
+    },
   };
 }

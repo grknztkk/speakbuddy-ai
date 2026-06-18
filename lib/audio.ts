@@ -67,8 +67,13 @@ export class MicCapture {
   private sink: GainNode | null = null;
   private pending: Int16Array[] = [];
   private pendingSamples = 0;
-  /** When muted, frames are dropped so nothing is sent to Gemini. */
+  /** When muted (user tapped mute), frames are dropped. */
   muted = false;
+  /**
+   * Half-duplex gate: set while Mia is speaking so her own voice/echo isn't
+   * captured and mis-transcribed (which would interrupt her with gibberish).
+   */
+  gated = false;
 
   // Flush roughly every ~100ms (1600 samples @ 16 kHz) to keep latency low
   // without spamming tiny WebSocket frames.
@@ -99,7 +104,7 @@ export class MicCapture {
   }
 
   private handleFrame(frame: Float32Array): void {
-    if (this.muted) return;
+    if (this.muted || this.gated) return;
     const pcm = floatToInt16(frame);
     this.pending.push(pcm);
     this.pendingSamples += pcm.length;
